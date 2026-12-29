@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Interactive Pixel Matrix</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      position: relative;
+      isolation: isolate;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+    canvas {
+      position: relative;
+      z-index: 0;
+      display: block;
+      cursor: crosshair;
+      filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.12));
+      transform-origin: center;
+      animation: living-breath 6s ease-in-out -3s infinite;
+    }
+    .corner {
+      position: fixed;
+      z-index: 3;
+      width: 26px;
+      height: 26px;
+      border-color: rgba(220, 220, 220, 0.48);
+      pointer-events: none;
+    }
+    .corner.top-left {
+      top: 18px;
+      left: 18px;
+      border-top: 1px solid;
+      border-left: 1px solid;
+    }
+    .corner.top-right {
+      top: 18px;
+      right: 18px;
+      border-top: 1px solid;
+      border-right: 1px solid;
+    }
+    .corner.bottom-left {
+      bottom: 18px;
+      left: 18px;
+      border-bottom: 1px solid;
+      border-left: 1px solid;
+    }
+    .corner.bottom-right {
+      right: 18px;
+      bottom: 18px;
+      border-right: 1px solid;
+      border-bottom: 1px solid;
+    }
+    @keyframes living-breath {
+      0%, 100% {
+        transform: translateY(0) scale(1) rotate(0);
+      }
+      50% {
+        transform: translateY(-4px) scale(1.015) rotate(0.3deg);
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <canvas id="canvas"></canvas>
+  <div class="corner top-left"></div>
+  <div class="corner top-right"></div>
+  <div class="corner bottom-left"></div>
+  <div class="corner bottom-right"></div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // --- SETTINGS ---
+    const GAP = 4;                 // Distance between pixels (smaller = denser)
+    const PARTICLE_SIZE = 3;       // Size of each pixel square
+    const MOUSE_RADIUS = 100;      // Cursor repulsion radius
+    const RETURN_SPEED = 0.08;     // Spring-back speed
+    const FRICTION = 0.85;         // Velocity damping
+    const SUBJECT_BOUNDS = { left: 0.09, top: 0.315, right: 0.935, bottom: 1 };
+    const SUBJECT_OUTLINE = [
+      [0.39, 0.315], [0.34, 0.315], [0.29, 0.33], [0.25, 0.35],
+      [0.21, 0.39], [0.17, 0.45], [0.14, 0.51], [0.115, 0.59],
+      [0.095, 0.68], [0.09, 0.75], [0.10, 0.81], [0.13, 0.85],
+      [0.17, 0.87], [0.19, 0.90], [0.19, 0.96], [0.19, 1.0],
+      [0.74, 1.0], [0.75, 0.96], [0.75, 0.92], [0.80, 0.89],
+      [0.87, 0.86], [0.92, 0.83], [0.935, 0.79],
+      [0.91, 0.73], [0.87, 0.68], [0.83, 0.63], [0.79, 0.59],
+      [0.75, 0.56], [0.71, 0.54], [0.68, 0.52], [0.66, 0.49],
+      [0.64, 0.46], [0.62, 0.43], [0.60, 0.40], [0.57, 0.39],
+      [0.54, 0.38], [0.52, 0.36], [0.49, 0.34], [0.44, 0.32]
+    ];
+    const portraits = [
+      { src: 'photo.jpg', crop: SUBJECT_BOUNDS, outline: SUBJECT_OUTLINE, monochrome: true },
+      { src: 'flower.png', crop: { left: 0, top: 0, right: 1, bottom: 1 }, monochrome: false }
+    ];
+
+    const mouse = {
+      x: null,
+      y: null,
+      radius: MOUSE_RADIUS
+    };
+
+    window.addEventListener('mousemove', (e) => {
+      mouse.x = e.x;
+      mouse.y = e.y;
+    });
+
+    window.addEventListener('mouseleave', () => {
+      mouse.x = null;
+      mouse.y = null;
+    });
+
+    class Particle {
+      constructor(x, y, color) {
+        this.x = x + (Math.random() - 0.5) * 4;
+        this.y = y + (Math.random() - 0.5) * 4;
+        this.originX = x;
+        this.originY = y;
+        this.color = color;
+        this.size = PARTICLE_SIZE;
+        this.vx = 0;
+        this.vy = 0;
+        this.ease = RETURN_SPEED + Math.random() * 0.04;
+      }
+
+      draw() {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+      }
+
+      update(time) {
+        const targetX = this.originX + Math.sin(time * 1.4 + this.originY * 0.008) * 5.5;
+        const targetY = this.originY + Math.sin(time * 1.1 + this.originX * 0.01) * 2.5;
+
+        if (mouse.x !== null && mouse.y !== null) {
+          const dx = mouse.x - this.x;
+          const dy = mouse.y - this.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const force = (mouse.radius - distance) / mouse.radius;
+
+          if (distance < mouse.radius) {
+            const angle = Math.atan2(dy, dx);
+            const push = force * 18;
+            this.vx -= Math.cos(angle) * push;
+            this.vy -= Math.sin(angle) * push;
+          }
+        }
+
+        this.vx *= FRICTION;
+        this.vy *= FRICTION;
+        this.x += this.vx + (targetX - this.x) * this.ease;
+        this.y += this.vy + (targetY - this.y) * this.ease;
+      }
+    }
+
+    let particles = [];
+    const loadedPortraits = [];
+
+    function addPortraitParticles(portrait, image, index) {
+      const crop = portrait.crop;
+      const sourceX = image.width * crop.left;
+      const sourceY = image.height * crop.top;
+      const sourceWidth = image.width * (crop.right - crop.left);
+      const sourceHeight = image.height * (crop.bottom - crop.top);
+      const verticalLayout = canvas.width < canvas.height;
+      const slotWidth = verticalLayout ? canvas.width : canvas.width / portraits.length;
+      const slotHeight = verticalLayout ? canvas.height / portraits.length : canvas.height;
+      const scale = Math.min((slotWidth * 0.94) / sourceWidth, (slotHeight * 0.96) / sourceHeight);
+      const drawWidth = Math.max(1, Math.floor(sourceWidth * scale));
+      const drawHeight = Math.max(1, Math.floor(sourceHeight * scale));
+      const slotX = verticalLayout ? 0 : index * slotWidth;
+      const slotY = verticalLayout ? index * slotHeight : 0;
+      const startX = Math.floor(slotX + (slotWidth - drawWidth) / 2);
+      const startY = Math.floor(slotY + (slotHeight - drawHeight) / 2);
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = drawWidth;
+      sampleCanvas.height = drawHeight;
+      const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+      if (portrait.outline) {
+        sampleCtx.beginPath();
+        portrait.outline.forEach(([x, y], pointIndex) => {
+          const pointX = ((x - crop.left) / (crop.right - crop.left)) * drawWidth;
+          const pointY = ((y - crop.top) / (crop.bottom - crop.top)) * drawHeight;
+          if (pointIndex === 0) {
+            sampleCtx.moveTo(pointX, pointY);
+          } else {
+            sampleCtx.lineTo(pointX, pointY);
+          }
+        });
+        sampleCtx.closePath();
+        sampleCtx.clip();
+      }
+
+      sampleCtx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, drawWidth, drawHeight);
+      const imageData = sampleCtx.getImageData(0, 0, drawWidth, drawHeight).data;
+
+      for (let y = 0; y < drawHeight; y += GAP) {
+        for (let x = 0; x < drawWidth; x += GAP) {
+          const pixelIndex = (y * drawWidth + x) * 4;
+          const r = imageData[pixelIndex];
+          const g = imageData[pixelIndex + 1];
+          const b = imageData[pixelIndex + 2];
+          const alpha = imageData[pixelIndex + 3] / 255;
+
+          if (alpha <= 0) continue;
+
+          if (portrait.monochrome) {
+            const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            const contrast = Math.max(28, Math.min(255, Math.round((luminance - 128) * 1.35 + 128)));
+            particles.push(new Particle(startX + x, startY + y, `rgba(${contrast},${contrast},${contrast},${alpha})`));
+          } else {
+            const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+            if (luminance <= 18 || chroma <= 34) continue;
+            const backgroundFade = Math.min(1, (chroma - 34) / 38);
+            particles.push(new Particle(startX + x, startY + y, `rgba(${r},${g},${b},${alpha * backgroundFade})`));
+          }
+        }
+      }
+    }
+
+    function initParticles() {
+      particles = [];
+      loadedPortraits.forEach((image, index) => addPortraitParticles(portraits[index], image, index));
+    }
+
+    let animationId = null;
+    function animate(timestamp) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const time = timestamp / 1000;
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].update(time);
+        particles[i].draw();
+      }
+      animationId = requestAnimationFrame(animate);
+    }
+
+    portraits.forEach((portrait, index) => {
+      const image = new Image();
+      image.onload = () => {
+        loadedPortraits[index] = image;
+        initParticles();
+        if (!animationId) animationId = requestAnimationFrame(animate);
+      };
+      image.onerror = () => {
+        console.error(`Unable to load ${portrait.src}.`);
+      };
+      image.src = portrait.src;
+    });
+
+    window.addEventListener('resize', () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      if (loadedPortraits.length) {
+        initParticles();
+      }
+    });
+  </script>
+</body>
+</html>
